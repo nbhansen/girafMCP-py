@@ -102,7 +102,7 @@ class MultiFrameConfig:
             self._parse_profiles()
             self._parse_translations()
             logger.info(f"Loaded discipline profiles from {path}")
-        except Exception as e:
+        except (OSError, yaml.YAMLError, AttributeError, KeyError, TypeError, ValueError) as e:
             logger.warning(f"Failed to load discipline profiles: {e}")
             self._set_defaults()
 
@@ -114,7 +114,7 @@ class MultiFrameConfig:
 
     def _parse_profiles(self) -> None:
         """Parse discipline profiles from config."""
-        disciplines = self._config.get("disciplines", {})
+        disciplines = self._config.get("disciplines") or {}
         for key, data in disciplines.items():
             try:
                 discipline = Discipline(key)
@@ -130,7 +130,7 @@ class MultiFrameConfig:
                     explanation_style=style,
                     default_code_depth=depth,
                     assumed_knowledge=data.get("assumed_knowledge", []),
-                    translation_hints=data.get("translation_hints", {}),
+                    translation_hints=data.get("translation_hints") or {},
                 )
                 self._profiles[key] = profile
             except (ValueError, KeyError) as e:
@@ -138,7 +138,7 @@ class MultiFrameConfig:
 
     def _parse_translations(self) -> None:
         """Parse concept translations from config."""
-        translations = self._config.get("concept_translations", {})
+        translations = self._config.get("concept_translations") or {}
         for concept, trans in translations.items():
             self._translations[concept.lower()] = ConceptTranslation(
                 concept=concept,
@@ -331,7 +331,7 @@ class MultiFrameService:
             pattern = rf"\b{re.escape(term)}\b"
             if re.search(pattern, adapted, re.IGNORECASE):
                 # Add translation note after first occurrence
-                def add_note(match: re.Match[str]) -> str:
+                def add_note(match: re.Match[str], translation: str = translation) -> str:
                     return f"{match.group(0)} (*{translation}*)"
 
                 adapted = re.sub(
@@ -374,7 +374,7 @@ class MultiFrameService:
                 )
 
         # Default to CS frame or first available
-        default = frames.get("cs", list(frames.values())[0] if frames else "")
+        default = frames.get("cs", next(iter(frames.values())) if frames else "")
 
         return FramedExplanation(
             concept=concept,

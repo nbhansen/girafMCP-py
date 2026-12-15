@@ -1,25 +1,22 @@
 """Tests for guardrails service."""
 
-import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import TemporaryDirectory
 
 import pytest
 import yaml
 
 from girafmcp.core.services.guardrails_service import (
-    GuardrailsService,
-    GuardrailsConfig,
     GuardrailMode,
-    GuardrailDecision,
-    TierConfig,
+    GuardrailsConfig,
+    GuardrailsService,
 )
 
 
 def _utcnow() -> datetime:
     """Return timezone-aware UTC datetime."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class TestGuardrailsConfig:
@@ -474,3 +471,11 @@ class TestGuardrailsDisabled:
             cooldown_until=None,
         )
         assert decision.action == "allow"
+
+
+def test_empty_team_overrides_section_does_not_break_team_lookup(tmp_path):
+    """A `team_overrides:` key with only comments parses as None."""
+    config_path = tmp_path / "guardrails.yaml"
+    config_path.write_text("enabled: true\nmode: tiered\nteam_overrides:\n  # none yet\n")
+    config = GuardrailsConfig(config_path)
+    assert config.get_team_mode("team_a") == GuardrailMode.TIERED

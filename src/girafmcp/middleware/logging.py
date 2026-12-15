@@ -8,12 +8,13 @@ import asyncio
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
-from typing import Any
+from datetime import UTC, datetime
+from typing import Any, ClassVar
 
 from mcp.types import TextContent
 
 from girafmcp.adapters.research_data_adapter import ResearchDataAdapter
+from girafmcp.core.features import Feature, FeatureRegistry
 from girafmcp.core.services.query_classifier import (
     classify_query_type,
     detect_meta_skills,
@@ -27,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 def _utcnow() -> datetime:
     """Return timezone-aware UTC datetime."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class LoggingMiddleware(Middleware):
@@ -44,17 +45,17 @@ class LoggingMiddleware(Middleware):
     """
 
     # Tools to exclude from logging (internal/admin tools)
-    EXCLUDED_TOOLS = {
+    EXCLUDED_TOOLS: ClassVar[frozenset[str]] = frozenset({
         "set_session_metadata",
         "export_query_logs",
         "get_feature_status",
         "configure_guardrails",
         "configure_resilience_test",
         "reload_configuration",
-    }
+    })
 
     # Fields to truncate in arguments for privacy/size
-    TRUNCATE_FIELDS = {"content", "code", "body", "text"}
+    TRUNCATE_FIELDS: ClassVar[frozenset[str]] = frozenset({"content", "code", "body", "text"})
     MAX_FIELD_LENGTH = 500
 
     def __init__(self, adapter: ResearchDataAdapter):
@@ -64,14 +65,19 @@ class LoggingMiddleware(Middleware):
             adapter: ResearchDataAdapter for storing logs
         """
         self.adapter = adapter
+        # The event loop only weakly references tasks; hold them until done
+        self._pending: set[asyncio.Task[None]] = set()
 
     @property
     def name(self) -> str:
         return "LoggingMiddleware"
 
     def should_process(self, ctx: ToolContext) -> bool:
-        """Skip logging for excluded tools."""
-        return ctx.name not in self.EXCLUDED_TOOLS
+        """Log unless query logging is disabled or the tool is excluded."""
+        return (
+            FeatureRegistry.is_enabled(Feature.QUERY_LOGGING)
+            and ctx.name not in self.EXCLUDED_TOOLS
+        )
 
     async def process(
         self,
@@ -103,9 +109,16 @@ class LoggingMiddleware(Middleware):
         finally:
             # Log asynchronously (fire-and-forget)
             duration_ms = int((time.monotonic() - start_time) * 1000)
-            asyncio.create_task(
+            task = asyncio.create_task(
                 self._log_query(ctx, result, duration_ms, error_msg)
             )
+            self._pending.add(task)
+            task.add_done_callback(self._pending.discard)
+
+    async def drain(self) -> None:
+        """Wait for all in-flight log writes to finish."""
+        if self._pending:
+            await asyncio.gather(*self._pending)
 
     async def _log_query(
         self,
@@ -154,8 +167,8 @@ class LoggingMiddleware(Middleware):
             # Store log
             await self.adapter.log_query(log)
 
-        except Exception as e:
-            logger.error(f"Failed to log query: {e}", exc_info=True)
+        except Exception:
+            logger.exception("Failed to log query")
 
     def _extract_query_text(self, ctx: ToolContext) -> str | None:
         """Extract natural language query from tool arguments."""

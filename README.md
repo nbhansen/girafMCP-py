@@ -59,10 +59,11 @@ GITHUB_TOKEN=ghp_...
 # Optional: Directory containing extracted markdown documents
 # GIRAF_EXTRACTED_DIR=data/extracted
 
-# Research features (all disabled by default)
-GIRAF_GUARDRAILS_ENABLED=false
-GIRAF_RESILIENCE_ENABLED=false
-GIRAF_DISCIPLINE_ENABLED=false
+# Research features (every tool call runs through these; values shown are the defaults)
+GIRAF_QUERY_LOGGING_ENABLED=true   # log tool calls to data/knowledge.db
+GIRAF_GUARDRAILS_ENABLED=true      # scaffolded, tiered answers (modes in data/guardrails.yaml)
+GIRAF_DISCIPLINE_ENABLED=true      # adapt wording to the session's discipline
+GIRAF_RESILIENCE_ENABLED=false     # error injection, for assessment periods only
 ```
 
 ### Run the Server
@@ -71,13 +72,18 @@ GIRAF_DISCIPLINE_ENABLED=false
 # Standard mode (stdio for Claude Desktop/Code)
 giraf-mcp
 
-# HTTP mode for remote/shared access
+# HTTP mode (binds 127.0.0.1 by default)
 pip install -e ".[http]"
 giraf-mcp --http --port 8000
 
-# Docker mode
+# HTTP mode for remote/shared access: any non-loopback host requires a token,
+# which clients send as "Authorization: Bearer <token>"
+GIRAF_MCP_TOKEN=$(openssl rand -hex 32) giraf-mcp --http --host 0.0.0.0
+
+# Docker mode (binds 0.0.0.0, so a token is required)
 docker build -t giraf-mcp .
 docker run -p 8000:8000 \
+  -e GIRAF_MCP_TOKEN=your_shared_secret \
   -e GITHUB_TOKEN=your_token \
   -v $(pwd)/data:/app/data \
   giraf-mcp
