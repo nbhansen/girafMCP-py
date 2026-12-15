@@ -468,12 +468,11 @@ class ResilienceService:
                     modified = response.replace(old, new, 1)
                     return modified, f"Logic inversion: changed '{old}' to '{new}'"
 
-        elif error_type == ErrorType.API_MISUSE:
+        elif error_type == ErrorType.API_MISUSE and "await " in response:
             # Suggest incorrect API usage
-            if "await " in response:
-                # Remove an await
-                modified = response.replace("await ", "", 1)
-                return modified, "API misuse: removed required 'await'"
+            # Remove an await
+            modified = response.replace("await ", "", 1)
+            return modified, "API misuse: removed required 'await'"
 
         # No suitable injection point found
         return response, ""

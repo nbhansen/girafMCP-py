@@ -428,6 +428,20 @@ class TestErrorInjectionTypes:
             assert error.error_type == ErrorType.WRONG_VARIABLE
             assert "results" in modified or "datum" in modified
 
+    def test_api_misuse_injection(self, service_with_type) -> None:
+        """API misuse removes only the first await, if present."""
+        service = service_with_type("api_misuse")
+        modified, error = service.inject_error("await first(); await second()", "test", "session1")
+
+        assert modified == "first(); await second()"
+        assert error is not None
+        assert error.error_type == ErrorType.API_MISUSE
+        assert error.error_description == "API misuse: removed required 'await'"
+
+        modified, error = service.inject_error("first()", "test", "session1")
+        assert modified == "first()"
+        assert error is None
+
 
 def test_empty_team_assignments_section_still_loads_config(tmp_path):
     """A `team_assignments:` key with only comments parses as None."""
